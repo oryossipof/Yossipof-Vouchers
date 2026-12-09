@@ -5,6 +5,7 @@ import { useVouchers, type ShareParticipant } from '../context/VouchersContext'
 import { useAuth } from '../context/AuthContext'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ShareDialog } from './ShareDialog'
+import { PhotoViewer } from './PhotoViewer'
 import { expiryLabel, expiryTone, formatDate } from '../lib/expiry'
 
 const currency = new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS' })
@@ -69,6 +70,7 @@ export function VoucherCard({ voucher }: { voucher: Voucher }) {
   } = useVouchers()
   const navigate = useNavigate()
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  const [viewingPhoto, setViewingPhoto] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<PendingAction>(null)
   const [sharing, setSharing] = useState(false)
@@ -181,10 +183,24 @@ export function VoucherCard({ voucher }: { voucher: Voucher }) {
     // the card edge. The photo rounds its own top corners instead.
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       {photoUrl && (
-        <img
+        <button
+          type="button"
+          onClick={() => setViewingPhoto(true)}
+          aria-label="הצגת התמונה בגודל מלא"
+          className="block w-full cursor-zoom-in"
+        >
+          <img
+            src={photoUrl}
+            alt={`שובר ${voucher.store_name}`}
+            className="h-36 w-full rounded-t-2xl object-cover"
+          />
+        </button>
+      )}
+      {photoUrl && viewingPhoto && (
+        <PhotoViewer
           src={photoUrl}
           alt={`שובר ${voucher.store_name}`}
-          className="h-36 w-full rounded-t-2xl object-cover"
+          onClose={() => setViewingPhoto(false)}
         />
       )}
       <div className="p-4">
