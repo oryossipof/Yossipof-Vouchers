@@ -3,6 +3,7 @@ import type { Voucher, VoucherFormInput } from '../types'
 import { useVouchers } from '../context/VouchersContext'
 import { formatDate, maskDateInput, parseDate, todayInIsrael } from '../lib/expiry'
 import { preparePhoto } from '../lib/photo'
+import { PhotoViewer } from './PhotoViewer'
 
 /** Shared by the two photo buttons, which differ only in what they open. */
 const PHOTO_BUTTON =
@@ -46,6 +47,7 @@ export function VoucherForm({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
   const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | null>(null)
   const [removePhoto, setRemovePhoto] = useState(false)
+  const [viewingPhoto, setViewingPhoto] = useState<string | null>(null)
   // The two photo inputs are driven by their own labels rather than by script,
   // so they need stable ids to point at.
   const photoInputId = useId()
@@ -375,11 +377,25 @@ export function VoucherForm({
           </p>
         )}
         {photoPreview && (
-          <img src={photoPreview} alt="תצוגה מקדימה" className="mt-3 h-40 w-full rounded-lg object-cover" />
+          <button
+            type="button"
+            onClick={() => setViewingPhoto(photoPreview)}
+            aria-label="הצגת התמונה בגודל מלא"
+            className="mt-3 block w-full cursor-zoom-in"
+          >
+            <img src={photoPreview} alt="תצוגה מקדימה" className="h-40 w-full rounded-lg object-cover" />
+          </button>
         )}
         {showExistingPhoto && (
           <div className="mt-3">
-            <img src={existingPhotoUrl} alt="התמונה הנוכחית" className="h-40 w-full rounded-lg object-cover" />
+            <button
+              type="button"
+              onClick={() => setViewingPhoto(existingPhotoUrl)}
+              aria-label="הצגת התמונה בגודל מלא"
+              className="block w-full cursor-zoom-in"
+            >
+              <img src={existingPhotoUrl} alt="התמונה הנוכחית" className="h-40 w-full rounded-lg object-cover" />
+            </button>
             <button
               type="button"
               onClick={() => setRemovePhoto(true)}
@@ -388,6 +404,9 @@ export function VoucherForm({
               הסרת התמונה
             </button>
           </div>
+        )}
+        {viewingPhoto && (
+          <PhotoViewer src={viewingPhoto} alt="תמונת השובר" onClose={() => setViewingPhoto(null)} />
         )}
         {removePhoto && !photoPreview && (
           <p className="mt-2 text-sm text-slate-500">
