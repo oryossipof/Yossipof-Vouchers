@@ -59,11 +59,16 @@ export function SmsPastePanel({ onParsed }: SmsPastePanelProps) {
       const res = (fnError as { context?: Response }).context
       if (res && typeof res.json === 'function') {
         try {
-          const body = await res.json()
+          const body = await res.clone().json()
           if (typeof body?.error === 'string') detail = body.error
         } catch {
-          // Keep the generic message.
+          // Body unreadable; fall back on the status below.
         }
+      }
+      // If the body couldn't be read, the status still says what happened:
+      // 502/503 is the model being down or overloaded, not the message.
+      if (detail === fnError.message && res && (res.status === 502 || res.status === 503)) {
+        detail = 'Parser unavailable'
       }
       setError(translateParseError(detail))
       return

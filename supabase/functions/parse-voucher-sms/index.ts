@@ -12,7 +12,23 @@
 // answering 404 with "no longer available". If this function starts failing
 // with a 404, check the logged upstream message: it names the replacement.
 const MODEL = 'gemini-3.6-flash'
-const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`
+
+// Gemini answers 503 "high demand" (and sometimes 429/500) in bursts. One
+// retry on the same model usually gets through; if it doesn't, the lite model
+// runs on separate capacity and is plenty for pulling four fields out of an SMS.
+const FALLBACK_MODEL = 'gemini-flash-lite-latest'
+const ATTEMPTS: { model: string; delayMs: number }[] = [
+  { model: MODEL, delayMs: 0 },
+  { model: MODEL, delayMs: 1200 },
+  { model: FALLBACK_MODEL, delayMs: 800 },
+]
+const RETRYABLE = new Set([429, 500, 502, 503, 504])
+
+function endpoint(model: string) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // Long enough for a wordy promotional SMS, short enough that nobody can paste a
 // novel through it.
@@ -94,26 +110,32 @@ Deno.serve(async (req) => {
   if (!text) return json({ error: 'Empty message' }, 400)
   if (text.length > MAX_INPUT) return json({ error: 'Message too long' }, 413)
 
-  let res: Response
-  try {
-    res = await fetch(`${ENDPOINT}?key=${apiKey}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA,
-        },
-      }),
-    })
-  } catch {
-    return json({ error: 'Parser unavailable' }, 502)
-  }
+  const requestBody = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: RESPONSE_SCHEMA,
+    },
+  })
 
-  if (!res.ok) {
+  let res: Response | null = null
+  for (const { model, delayMs } of ATTEMPTS) {
+    if (delayMs) await sleep(delayMs)
+    try {
+      res = await fetch(`${endpoint(model)}?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      })
+    } catch (e) {
+      console.error(`gemini ${model} fetch failed: ${String(e).slice(0, 200)}`)
+      res = null
+      continue
+    }
+    if (res.ok) break
+
     // The upstream message is logged because it is what tells you a model was
     // retired or a key was rejected, but it never reaches the client: this
     // endpoint should not become a way to probe the project's configuration.
@@ -123,9 +145,14 @@ Deno.serve(async (req) => {
     } catch {
       // Non-JSON error body; the status alone will have to do.
     }
-    console.error(`gemini responded ${res.status}: ${message.slice(0, 300)}`)
-    return json({ error: 'Parser unavailable' }, 502)
+    console.error(`gemini ${model} responded ${res.status}: ${message.slice(0, 300)}`)
+
+    // A bad key or a malformed request won't get better on another try. A
+    // retired model (404) is worth moving on to the fallback for.
+    if (!RETRYABLE.has(res.status) && res.status !== 404) break
   }
+
+  if (!res || !res.ok) return json({ error: 'Parser unavailable' }, 502)
 
   const data = await res.json()
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text
